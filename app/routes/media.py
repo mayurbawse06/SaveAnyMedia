@@ -20,6 +20,7 @@ from app.services.download_service import (
 )
 from app.services.media_processor import (
     MediaProcessingError,
+    convert_to_mp4,
     extract_audio_mp3,
     extract_thumbnail,
 )
@@ -282,6 +283,32 @@ async def convert_to_thumbnail_endpoint(
             dst,
             timestamp_seconds=timestamp_seconds,
             timeout_seconds=settings.FFMPEG_TIMEOUT_SECONDS,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+        ),
+    )
+    
+@router.post(
+    "/convert/mp4",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+async def convert_to_mp4_endpoint(
+    file: UploadFile = File(...),
+    quality: Literal["original", "1080p", "720p", "480p", "360p"] = Form(default="720p"),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    """Convert an authorized uploaded video into a web-ready MP4 at the chosen quality."""
+    return await _run_temp_conversion(
+        file,
+        settings=settings,
+        output_filename="output.mp4",
+        media_type="video/mp4",
+        download_suffix=f"-{quality}.mp4",
+        processor=lambda src, dst: convert_to_mp4(
+            src,
+            dst,
+            quality=quality,
+            timeout_seconds=settings.FFMPEG_TIMEOUT_SECONDS,
+            max_duration_seconds=settings.MAX_MEDIA_DURATION_SECONDS,
             max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
         ),
     )

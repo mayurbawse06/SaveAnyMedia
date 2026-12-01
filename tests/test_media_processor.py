@@ -6,6 +6,7 @@ import pytest
 from app.services.media_processor import (
     MediaProcessingError,
     check_ffmpeg_available,
+    convert_to_mp4,
     extract_audio_mp3,
     extract_thumbnail,
     probe_media,
@@ -137,3 +138,51 @@ def test_probe_media_rejects_missing_file(tmp_path: Path):
 def test_probe_media_rejects_oversized_file(sample_video: Path):
     with pytest.raises(MediaProcessingError, match="maximum allowed size"):
         probe_media(sample_video, max_file_size_mb=0)
+        
+def test_convert_to_mp4_scales_down_and_avoids_upscaling(sample_video: Path, tmp_path: Path):
+    # Generating a 1280x720 source video to verify downscaling to 480p
+    hd_video = tmp_path / "hd.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=duration=1:size=1280x720:rate=15",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(hd_video),
+        ],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+
+    out_480 = convert_to_mp4(hd_video, tmp_path / "out_480.mp4", quality="480p")
+    meta_480 = probe_media(out_480)
+    assert meta_480.height == 480
+    assert meta_480.width == 852
+    assert meta_480.video_codec == "h264"
+    assert meta_480.has_audio is True
+
+    # 240p sample_video requested at 720p must stay 320x240 (never upscale)
+    out_no_upscale = convert_to_mp4(sample_video, tmp_path / "out_240.mp4", quality="720p")
+    meta_240 = probe_media(out_no_upscale)
+    assert meta_240.width == 320
+    assert meta_240.height == 240
+
+
+def test_convert_to_mp4_handles_silent_video(silent_video: Path, tmp_path: Path):
+    out = convert_to_mp4(silent_video, tmp_path / "silent_out.mp4", quality="original")
+    meta = probe_media(out)
+    assert meta.has_video is True
+    assert meta.has_audio is False
+
+
+def test_convert_to_mp4_rejects_audio_only_file(sample_video: Path, tmp_path: Path):
+    mp3 = extract_audio_mp3(sample_video, tmp_path / "audio.mp3")
+    with pytest.raises(MediaProcessingError, match="video stream"):
+        convert_to_mp4(mp3, tmp_path / "invalid.mp4")
+
+
+def test_convert_to_mp4_rejects_invalid_quality(sample_video: Path, tmp_path: Path):
+    with pytest.raises(MediaProcessingError, match="Unsupported MP4 quality"):
+        convert_to_mp4(sample_video, tmp_path / "bad.mp4", quality="8k")

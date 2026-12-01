@@ -36,6 +36,8 @@ const bitrateGroupEl = document.getElementById("bitrate-group");
 const mp3BitrateEl = document.getElementById("mp3-bitrate");
 const timestampGroupEl = document.getElementById("timestamp-group");
 const thumbTimestampEl = document.getElementById("thumb-timestamp");
+const mp4QualityGroupEl = document.getElementById("mp4-quality-group");
+const mp4QualityEl = document.getElementById("mp4-quality");
 const convertBtnEl = document.getElementById("convert-btn");
 const convertErrorEl = document.getElementById("convert-error");
 const convertSuccessEl = document.getElementById("convert-success");
@@ -292,11 +294,14 @@ downloadThumbBtnEl.addEventListener("click", async () => {
   }
 });
 
-convertModeEl.addEventListener("change", () => {
-  const isMp3 = convertModeEl.value === "mp3";
-  bitrateGroupEl.classList.toggle("hidden", !isMp3);
-  timestampGroupEl.classList.toggle("hidden", isMp3);
-});
+function updateConverterFields() {
+  const mode = convertModeEl.value;
+  bitrateGroupEl.classList.toggle("hidden", mode !== "mp3");
+  timestampGroupEl.classList.toggle("hidden", mode !== "thumbnail");
+  mp4QualityGroupEl.classList.toggle("hidden", mode !== "mp4");
+}
+
+convertModeEl.addEventListener("change", updateConverterFields);
 
 convertFormEl.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -313,13 +318,19 @@ convertFormEl.addEventListener("submit", async (event) => {
     return;
   }
 
-  const isMp3 = convertModeEl.value === "mp3";
+  const mode = convertModeEl.value;
   const formData = new FormData();
   formData.append("file", file);
 
   let endpoint = `${API_BASE_URL}/api/v1/media/convert/mp3`;
-  if (isMp3) {
+  let fallbackName = "converted.mp3";
+
+  if (mode === "mp3") {
     formData.append("bitrate", mp3BitrateEl.value);
+  } else if (mode === "mp4") {
+    formData.append("quality", mp4QualityEl.value);
+    endpoint = `${API_BASE_URL}/api/v1/media/convert/mp4`;
+    fallbackName = `converted-${mp4QualityEl.value}.mp4`;
   } else {
     const ts = Number.parseFloat(thumbTimestampEl.value);
     if (!Number.isFinite(ts) || ts < 0) {
@@ -328,6 +339,7 @@ convertFormEl.addEventListener("submit", async (event) => {
     }
     formData.append("timestamp_seconds", String(ts));
     endpoint = `${API_BASE_URL}/api/v1/media/convert/thumbnail`;
+    fallbackName = "thumbnail.jpg";
   }
 
   convertBtnEl.disabled = true;
@@ -345,7 +357,6 @@ convertFormEl.addEventListener("submit", async (event) => {
     }
 
     const blob = await response.blob();
-    const fallbackName = isMp3 ? "converted.mp3" : "thumbnail.jpg";
     const filename = extractDownloadFilename(
       response.headers.get("Content-Disposition"),
       fallbackName
@@ -360,4 +371,7 @@ convertFormEl.addEventListener("submit", async (event) => {
   }
 });
 
-document.addEventListener("DOMContentLoaded", checkApiHealth);
+document.addEventListener("DOMContentLoaded", () => {
+  checkApiHealth();
+  updateConverterFields();
+});

@@ -7,6 +7,14 @@ import subprocess
 ALLOWED_MP3_BITRATES = frozenset({"128k", "192k", "256k", "320k"})
 ALLOWED_THUMBNAIL_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 
+MP4_QUALITY_HEIGHTS: dict[str, int | None] = {
+    "original": None,
+    "1080p": 1080,
+    "720p": 720,
+    "480p": 480,
+    "360p": 360,
+}
+
 
 class MediaProcessingError(RuntimeError):
     """Raised when media inspection or FFmpeg processing fails or violates limits."""
@@ -274,4 +282,90 @@ def extract_thumbnail(
         resolved_output,
         timeout_seconds=timeout_seconds,
         empty_error="FFmpeg produced an empty thumbnail image.",
+    )
+    
+def _compute_mp4_scale_filter(
+    width: int | None,
+    height: int | None,
+    target_short_side: int | None,
+) -> str:
+    """Return an FFmpeg scale filter capped at target_short_side without upscaling."""
+    if (
+        target_short_side is not None
+        and width is not None
+        and height is not None
+        and width > 0
+        and height > 0
+    ):
+        short_side = min(width, height)
+        if short_side > target_short_side:
+            scale = target_short_side / short_side
+            new_w = max(2, round(width * scale) & ~1)
+            new_h = max(2, round(height * scale) & ~1)
+            return f"scale={new_w}:{new_h}"
+    return "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
+
+def convert_to_mp4(
+    input_path: Path,
+    output_path: Path,
+    *,
+    quality: str = "720p",
+    timeout_seconds: int = 60,
+    max_duration_seconds: int = 1800,
+    max_file_size_mb: int = 100,
+) -> Path:
+    """Convert or resize a local video file into a web-ready H.264/AAC MP4."""
+    if quality not in MP4_QUALITY_HEIGHTS:
+        raise MediaProcessingError(
+            f"Unsupported MP4 quality '{quality}'. Allowed: {list(MP4_QUALITY_HEIGHTS)}."
+        )
+
+    resolved_input, _ = _validate_input_file(input_path, max_file_size_mb=max_file_size_mb)
+    resolved_output = _prepare_output_path(output_path, resolved_input, frozenset({".mp4"}))
+
+    meta = probe_media(resolved_input, max_file_size_mb=max_file_size_mb)
+    if not meta.has_video:
+        raise MediaProcessingError("Input file does not contain a video stream.")
+    if meta.duration_seconds is not None and meta.duration_seconds > max_duration_seconds:
+        raise MediaProcessingError(
+            f"Media exceeds maximum allowed duration ({max_duration_seconds}s)."
+        )
+
+    scale_filter = _compute_mp4_scale_filter(
+        meta.width,
+        meta.height,
+        MP4_QUALITY_HEIGHTS[quality],
+    )
+    audio_args = ["-c:a", "aac", "-b:a", "128k"] if meta.has_audio else ["-an"]
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(resolved_input),
+        "-vf",
+        scale_filter,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        "23",
+        "-pix_fmt",
+        "yuv420p",
+        *audio_args,
+        "-movflags",
+        "+faststart",
+        str(resolved_output),
+    ]
+    return _run_ffmpeg_to_output(
+        cmd,
+        resolved_output,
+        timeout_seconds=timeout_seconds,
+        empty_error="FFmpeg produced an empty MP4 output file.",
     )

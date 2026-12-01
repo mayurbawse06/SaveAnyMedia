@@ -129,6 +129,18 @@ def test_convert_thumbnail_returns_downloadable_jpeg(client: TestClient, sample_
     assert res.content.startswith(b"\xff\xd8\xff")
 
 
+def test_convert_mp4_returns_downloadable_mp4(client: TestClient, sample_mp4_bytes: bytes):
+    res = client.post(
+        "/api/v1/media/convert/mp4",
+        files={"file": ("demo.mp4", sample_mp4_bytes, "video/mp4")},
+        data={"quality": "360p"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "video/mp4"
+    assert "demo-360p.mp4" in res.headers["content-disposition"]
+    assert len(res.content) > 0
+
+
 def test_convert_rejects_unsupported_extension(client: TestClient):
     res = client.post(
         "/api/v1/media/convert/mp3",

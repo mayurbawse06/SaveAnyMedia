@@ -13,7 +13,7 @@
   <meta property="og:title" content="SaveAnyMedia.com — One Link. Any Media." />
   <meta
     property="og:description"
-    content="Security-first media link inspection and authorized FFmpeg MP3/thumbnail processing."
+    content="Security-first media link inspection and authorized FFmpeg MP4, MP3, and thumbnail processing."
   />
   <meta property="og:type" content="website" />
   <link rel="stylesheet" href="./css/styles.css" />
@@ -118,7 +118,7 @@
                 <button type="button" id="download-thumb-btn" class="btn btn-primary hidden">
                   Download Thumbnail
                 </button>
-                <a href="#converter" class="btn btn-secondary">Convert Own Media to MP3</a>
+                <a href="#converter" class="btn btn-secondary">Convert Own Media</a>
               </div>
               <p id="download-status" class="download-status hidden" aria-live="polite"></p>
 
@@ -133,7 +133,7 @@
       <div class="container">
         <h2 class="section-title">Authorized Media Converter (FFmpeg)</h2>
         <p class="section-subtitle">
-          Extract MP3 audio or a JPEG thumbnail from your own authorized video/audio file (max 100 MB). Temporary files are deleted automatically after download.
+          Convert your own authorized video/audio file (max 100 MB) into MP3 audio, MP4 video (by quality), or a JPEG thumbnail. Temporary files are deleted automatically after download.
         </p>
 
         <form id="convert-form" class="converter-card" novalidate>
@@ -153,6 +153,7 @@
               <label for="convert-mode">Download Format</label>
               <select id="convert-mode" name="mode">
                 <option value="mp3">Audio (MP3)</option>
+                <option value="mp4">Video (MP4)</option>
                 <option value="thumbnail">Thumbnail (JPEG)</option>
               </select>
             </div>
@@ -178,6 +179,17 @@
                 step="0.5"
                 value="1.0"
               />
+            </div>
+
+            <div id="mp4-quality-group" class="field-group hidden">
+              <label for="mp4-quality">MP4 Quality</label>
+              <select id="mp4-quality" name="quality">
+                <option value="original">Original Resolution</option>
+                <option value="1080p">1080p (Full HD)</option>
+                <option value="720p" selected>720p (HD · Recommended)</option>
+                <option value="480p">480p (SD)</option>
+                <option value="360p">360p (Compact)</option>
+              </select>
             </div>
           </div>
 
@@ -245,7 +257,7 @@
           <article class="card">
             <span class="step-num">03</span>
             <h3>FFmpeg Media Engine</h3>
-            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP3 and thumbnail downloads.</p>
+            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP4, MP3, and thumbnail downloads.</p>
           </article>
         </div>
       </div>
