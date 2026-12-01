@@ -1,4 +1,5 @@
 const API_BASE_URL = "http://127.0.0.1:8000";
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 const OUTPUT_LABELS = {
   video: "Video",
@@ -24,7 +25,22 @@ const resultAuthorEl = document.getElementById("result-author");
 const resultUrlEl = document.getElementById("result-url");
 const resultOutputsEl = document.getElementById("result-outputs");
 const resultNoteEl = document.getElementById("result-note");
+const downloadThumbBtnEl = document.getElementById("download-thumb-btn");
+const downloadStatusEl = document.getElementById("download-status");
 const platformChips = document.querySelectorAll(".platform-chip");
+
+const convertFormEl = document.getElementById("convert-form");
+const mediaFileEl = document.getElementById("media-file");
+const convertModeEl = document.getElementById("convert-mode");
+const bitrateGroupEl = document.getElementById("bitrate-group");
+const mp3BitrateEl = document.getElementById("mp3-bitrate");
+const timestampGroupEl = document.getElementById("timestamp-group");
+const thumbTimestampEl = document.getElementById("thumb-timestamp");
+const convertBtnEl = document.getElementById("convert-btn");
+const convertErrorEl = document.getElementById("convert-error");
+const convertSuccessEl = document.getElementById("convert-success");
+
+let currentMediaUrl = null;
 
 function toSafeHttpUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) {
@@ -41,14 +57,37 @@ function toSafeHttpUrl(rawUrl) {
   return null;
 }
 
-function showError(message) {
-  errorBannerEl.textContent = message;
-  errorBannerEl.classList.remove("hidden");
+function extractDownloadFilename(dispositionHeader, fallback) {
+  if (!dispositionHeader) {
+    return fallback;
+  }
+  const match = dispositionHeader.match(/filename\*?=(?:UTF-8''|"?)([^";]+)/i);
+  if (!match || !match[1]) {
+    return fallback;
+  }
+  const cleaned = match[1].replace(/[/\\"]/g, "_").trim();
+  return cleaned || fallback;
 }
 
-function clearError() {
-  errorBannerEl.textContent = "";
-  errorBannerEl.classList.add("hidden");
+function triggerBlobDownload(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+function showBanner(el, message) {
+  el.textContent = message;
+  el.classList.remove("hidden");
+}
+
+function clearBanner(el) {
+  el.textContent = "";
+  el.classList.add("hidden");
 }
 
 function highlightPlatformChip(platform) {
@@ -58,15 +97,18 @@ function highlightPlatformChip(platform) {
 }
 
 function clearResult() {
+  currentMediaUrl = null;
   resultCardEl.classList.add("hidden");
   resultThumbWrapEl.classList.add("hidden");
   resultThumbEl.removeAttribute("src");
-  resultNoteEl.classList.add("hidden");
-  resultNoteEl.textContent = "";
+  downloadThumbBtnEl.classList.add("hidden");
+  clearBanner(downloadStatusEl);
+  clearBanner(resultNoteEl);
   highlightPlatformChip(null);
 }
 
 function renderResult(data) {
+  currentMediaUrl = data.normalized_url || null;
   highlightPlatformChip(data.platform);
   resultPlatformEl.textContent = data.platform;
   resultSourceEl.textContent =
@@ -76,9 +118,11 @@ function renderResult(data) {
   if (safeThumb) {
     resultThumbEl.src = safeThumb;
     resultThumbWrapEl.classList.remove("hidden");
+    downloadThumbBtnEl.classList.toggle("hidden", !currentMediaUrl);
   } else {
     resultThumbEl.removeAttribute("src");
     resultThumbWrapEl.classList.add("hidden");
+    downloadThumbBtnEl.classList.add("hidden");
   }
 
   resultTitleEl.textContent =
@@ -88,8 +132,7 @@ function renderResult(data) {
     resultAuthorEl.textContent = `Creator: ${data.author_name}`;
     resultAuthorEl.classList.remove("hidden");
   } else {
-    resultAuthorEl.textContent = "";
-    resultAuthorEl.classList.add("hidden");
+    clearBanner(resultAuthorEl);
   }
 
   const safeNormalizedUrl = toSafeHttpUrl(data.normalized_url);
@@ -99,8 +142,7 @@ function renderResult(data) {
     resultUrlEl.classList.remove("hidden");
   } else {
     resultUrlEl.removeAttribute("href");
-    resultUrlEl.textContent = "";
-    resultUrlEl.classList.add("hidden");
+    clearBanner(resultUrlEl);
   }
 
   resultOutputsEl.replaceChildren();
@@ -111,15 +153,22 @@ function renderResult(data) {
     resultOutputsEl.appendChild(tag);
   });
 
+  clearBanner(downloadStatusEl);
   if (data.note) {
-    resultNoteEl.textContent = data.note;
-    resultNoteEl.classList.remove("hidden");
+    showBanner(resultNoteEl, data.note);
   } else {
-    resultNoteEl.textContent = "";
-    resultNoteEl.classList.add("hidden");
+    clearBanner(resultNoteEl);
   }
 
   resultCardEl.classList.remove("hidden");
+}
+
+async function parseErrorDetail(response) {
+  const data = await response.json().catch(() => ({}));
+  if (typeof data.detail === "string") {
+    return data.detail;
+  }
+  return `Request failed (HTTP ${response.status}).`;
 }
 
 async function checkApiHealth() {
@@ -143,35 +192,35 @@ resultThumbEl.addEventListener("error", () => {
 });
 
 pasteBtnEl.addEventListener("click", async () => {
-  clearError();
+  clearBanner(errorBannerEl);
   try {
     const text = await navigator.clipboard.readText();
     if (text) {
       urlInputEl.value = text.trim();
       urlInputEl.focus();
     } else {
-      showError("Clipboard is empty.");
+      showBanner(errorBannerEl, "Clipboard is empty.");
     }
   } catch {
-    showError("Clipboard access was blocked by the browser. Paste with Ctrl + V.");
+    showBanner(errorBannerEl, "Clipboard access was blocked by the browser. Paste with Ctrl + V.");
   }
 });
 
 clearBtnEl.addEventListener("click", () => {
   urlInputEl.value = "";
-  clearError();
+  clearBanner(errorBannerEl);
   clearResult();
   urlInputEl.focus();
 });
 
 formEl.addEventListener("submit", async (event) => {
   event.preventDefault();
-  clearError();
+  clearBanner(errorBannerEl);
 
   const rawUrl = urlInputEl.value.trim();
   if (!rawUrl) {
     clearResult();
-    showError("Please paste a supported media URL first.");
+    showBanner(errorBannerEl, "Please paste a supported media URL first.");
     urlInputEl.focus();
     return;
   }
@@ -189,24 +238,125 @@ formEl.addEventListener("submit", async (event) => {
       body: JSON.stringify({ url: rawUrl }),
     });
 
-    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       clearResult();
-      const message =
-        typeof data.detail === "string"
-          ? data.detail
-          : `Request failed (HTTP ${response.status}).`;
-      showError(message);
+      showBanner(errorBannerEl, await parseErrorDetail(response));
       return;
     }
 
+    const data = await response.json();
     renderResult(data);
   } catch {
     clearResult();
-    showError("Could not reach the SaveAnyMedia API on http://127.0.0.1:8000.");
+    showBanner(errorBannerEl, "Could not reach the SaveAnyMedia API on http://127.0.0.1:8000.");
   } finally {
     submitBtnEl.disabled = false;
     submitBtnEl.textContent = "Inspect Link";
+  }
+});
+
+downloadThumbBtnEl.addEventListener("click", async () => {
+  if (!currentMediaUrl) {
+    return;
+  }
+
+  clearBanner(errorBannerEl);
+  clearBanner(downloadStatusEl);
+  downloadThumbBtnEl.disabled = true;
+  downloadThumbBtnEl.textContent = "Downloading...";
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/v1/media/thumbnail-download`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: currentMediaUrl }),
+    });
+
+    if (!response.ok) {
+      showBanner(errorBannerEl, await parseErrorDetail(response));
+      return;
+    }
+
+    const blob = await response.blob();
+    const filename = extractDownloadFilename(
+      response.headers.get("Content-Disposition"),
+      "saveanymedia-thumbnail.jpg"
+    );
+    triggerBlobDownload(blob, filename);
+    showBanner(downloadStatusEl, `Downloaded ${filename}`);
+  } catch {
+    showBanner(errorBannerEl, "Failed to download thumbnail from API.");
+  } finally {
+    downloadThumbBtnEl.disabled = false;
+    downloadThumbBtnEl.textContent = "Download Thumbnail";
+  }
+});
+
+convertModeEl.addEventListener("change", () => {
+  const isMp3 = convertModeEl.value === "mp3";
+  bitrateGroupEl.classList.toggle("hidden", !isMp3);
+  timestampGroupEl.classList.toggle("hidden", isMp3);
+});
+
+convertFormEl.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearBanner(convertErrorEl);
+  clearBanner(convertSuccessEl);
+
+  const file = mediaFileEl.files?.[0];
+  if (!file) {
+    showBanner(convertErrorEl, "Please choose a video or audio file first.");
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    showBanner(convertErrorEl, "File exceeds the 100 MB limit.");
+    return;
+  }
+
+  const isMp3 = convertModeEl.value === "mp3";
+  const formData = new FormData();
+  formData.append("file", file);
+
+  let endpoint = `${API_BASE_URL}/api/v1/media/convert/mp3`;
+  if (isMp3) {
+    formData.append("bitrate", mp3BitrateEl.value);
+  } else {
+    const ts = Number.parseFloat(thumbTimestampEl.value);
+    if (!Number.isFinite(ts) || ts < 0) {
+      showBanner(convertErrorEl, "Enter a valid non-negative timestamp.");
+      return;
+    }
+    formData.append("timestamp_seconds", String(ts));
+    endpoint = `${API_BASE_URL}/api/v1/media/convert/thumbnail`;
+  }
+
+  convertBtnEl.disabled = true;
+  convertBtnEl.textContent = "Converting...";
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      showBanner(convertErrorEl, await parseErrorDetail(response));
+      return;
+    }
+
+    const blob = await response.blob();
+    const fallbackName = isMp3 ? "converted.mp3" : "thumbnail.jpg";
+    const filename = extractDownloadFilename(
+      response.headers.get("Content-Disposition"),
+      fallbackName
+    );
+    triggerBlobDownload(blob, filename);
+    showBanner(convertSuccessEl, `Conversion complete! Downloaded ${filename}.`);
+  } catch {
+    showBanner(convertErrorEl, "Could not reach the SaveAnyMedia API on http://127.0.0.1:8000.");
+  } finally {
+    convertBtnEl.disabled = false;
+    convertBtnEl.textContent = "Convert & Download";
   }
 });
 

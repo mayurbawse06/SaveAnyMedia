@@ -510,3 +510,85 @@ h1 {
     width: 100%;
   }
 }
+
+/* Download actions & converter */
+.download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.download-actions a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.download-status {
+  margin: 0.65rem 0 0;
+  font-size: 0.85rem;
+  color: #86efac;
+}
+
+.converter-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.4rem;
+}
+
+.converter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.field-group label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field-group input,
+.field-group select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.92rem;
+}
+
+.field-group input:focus,
+.field-group select:focus {
+  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.converter-footer {
+  margin-top: 1.15rem;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.success-banner {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+
+@media (max-width: 720px) {
+  .converter-grid {
+    grid-template-columns: 1fr;
+  }
+}

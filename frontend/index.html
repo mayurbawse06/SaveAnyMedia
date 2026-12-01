@@ -13,7 +13,7 @@
   <meta property="og:title" content="SaveAnyMedia.com — One Link. Any Media." />
   <meta
     property="og:description"
-    content="Security-first media link inspection for authorized public content across 6 major platforms."
+    content="Security-first media link inspection and authorized FFmpeg MP3/thumbnail processing."
   />
   <meta property="og:type" content="website" />
   <link rel="stylesheet" href="./css/styles.css" />
@@ -29,6 +29,7 @@
         </span>
       </a>
       <nav class="header-nav" aria-label="Primary navigation">
+        <a href="#converter">Converter</a>
         <a href="#platforms">Platforms</a>
         <a href="#how-it-works">How It Works</a>
         <span id="api-status" class="status-pill status-checking" aria-live="polite">
@@ -42,10 +43,10 @@
     <section class="hero">
       <div class="container hero-inner">
         <p class="eyebrow">One Link. Any Media.</p>
-        <h1>Inspect &amp; Prepare Authorized Media Safely</h1>
+        <h1>Inspect &amp; Process Authorized Media Safely</h1>
         <p class="hero-subtitle">
           Paste a public link from YouTube, Instagram, Facebook, X, TikTok, or Pinterest
-          to verify platform support, preview official metadata, and view output options.
+          to verify platform support, preview official metadata, and download public thumbnails.
         </p>
 
         <form id="inspect-form" class="inspect-form" novalidate>
@@ -113,10 +114,82 @@
                 <div id="result-outputs" class="outputs-row"></div>
               </div>
 
+              <div id="download-actions" class="download-actions">
+                <button type="button" id="download-thumb-btn" class="btn btn-primary hidden">
+                  Download Thumbnail
+                </button>
+                <a href="#converter" class="btn btn-secondary">Convert Own Media to MP3</a>
+              </div>
+              <p id="download-status" class="download-status hidden" aria-live="polite"></p>
+
               <p id="result-note" class="result-note hidden"></p>
             </div>
           </div>
         </section>
+      </div>
+    </section>
+
+    <section id="converter" class="section section-alt">
+      <div class="container">
+        <h2 class="section-title">Authorized Media Converter (FFmpeg)</h2>
+        <p class="section-subtitle">
+          Extract MP3 audio or a JPEG thumbnail from your own authorized video/audio file (max 100 MB). Temporary files are deleted automatically after download.
+        </p>
+
+        <form id="convert-form" class="converter-card" novalidate>
+          <div class="converter-grid">
+            <div class="field-group">
+              <label for="media-file">Media File</label>
+              <input
+                id="media-file"
+                name="file"
+                type="file"
+                accept=".mp4,.webm,.mkv,.mov,.avi,.mp3,.wav,.m4a,.ogg,.aac"
+                required
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="convert-mode">Download Format</label>
+              <select id="convert-mode" name="mode">
+                <option value="mp3">Audio (MP3)</option>
+                <option value="thumbnail">Thumbnail (JPEG)</option>
+              </select>
+            </div>
+
+            <div id="bitrate-group" class="field-group">
+              <label for="mp3-bitrate">MP3 Quality</label>
+              <select id="mp3-bitrate" name="bitrate">
+                <option value="128k">128 kbps (Compact)</option>
+                <option value="192k" selected>192 kbps (Standard)</option>
+                <option value="256k">256 kbps (High)</option>
+                <option value="320k">320 kbps (Max)</option>
+              </select>
+            </div>
+
+            <div id="timestamp-group" class="field-group hidden">
+              <label for="thumb-timestamp">Frame Timestamp (seconds)</label>
+              <input
+                id="thumb-timestamp"
+                name="timestamp_seconds"
+                type="number"
+                min="0"
+                max="7200"
+                step="0.5"
+                value="1.0"
+              />
+            </div>
+          </div>
+
+          <div class="converter-footer">
+            <button type="submit" id="convert-btn" class="btn btn-primary">
+              Convert &amp; Download
+            </button>
+          </div>
+
+          <div id="convert-error" class="error-banner hidden" role="alert"></div>
+          <div id="convert-success" class="success-banner hidden" role="status"></div>
+        </form>
       </div>
     </section>
 
@@ -129,7 +202,7 @@
         <div class="grid-3">
           <article class="card">
             <h3>YouTube</h3>
-            <p>Supports <code>youtube.com/watch</code>, <code>youtu.be</code>, and Shorts links with official oEmbed metadata.</p>
+            <p>Supports <code>youtube.com/watch</code>, <code>youtu.be</code>, and Shorts links with official oEmbed metadata &amp; thumbnails.</p>
           </article>
           <article class="card">
             <h3>Instagram</h3>
@@ -145,7 +218,7 @@
           </article>
           <article class="card">
             <h3>TikTok</h3>
-            <p>Detects <code>tiktok.com</code>, <code>vm.tiktok.com</code>, and <code>vt.tiktok.com</code> links with metadata preview.</p>
+            <p>Detects <code>tiktok.com</code>, <code>vm.tiktok.com</code>, and <code>vt.tiktok.com</code> links with metadata &amp; thumbnails.</p>
           </article>
           <article class="card">
             <h3>Pinterest</h3>
@@ -172,7 +245,7 @@
           <article class="card">
             <span class="step-num">03</span>
             <h3>FFmpeg Media Engine</h3>
-            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP3 and thumbnail processing.</p>
+            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP3 and thumbnail downloads.</p>
           </article>
         </div>
       </div>

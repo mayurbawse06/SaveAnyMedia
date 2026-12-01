@@ -1,7 +1,5 @@
 fastapi
 uvicorn[standard]
 pydantic-settings
-fastapi
-uvicorn[standard]
-pydantic-settings
 httpx
+python-multipart

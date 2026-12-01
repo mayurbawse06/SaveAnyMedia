@@ -1,13 +1,28 @@
+from pathlib import Path
+import shutil
 import socket
-from typing import Callable, NoReturn
+from typing import Callable, Literal, NoReturn
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse, Response
 import httpx
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import URLSecurityError
+from app.services.download_service import (
+    DownloadServiceError,
+    fetch_verified_thumbnail_bytes,
+    save_upload_to_temp_dir,
+)
+from app.services.media_processor import (
+    MediaProcessingError,
+    extract_audio_mp3,
+    extract_thumbnail,
+)
 from app.services.metadata_service import PublicMediaMetadata, fetch_public_metadata
 from app.services.url_service import (
     InvalidMediaURLError,
@@ -63,12 +78,49 @@ class MediaMetadataResponse(BaseModel):
     note: str | None = None
 
 
-def _raise_bad_request(exc: Exception) -> NoReturn:
-    """Convert validation/security domain exceptions into HTTP 400 responses."""
+def _raise_bad_request(exc: Exception, status_code: int = status.HTTP_400_BAD_REQUEST) -> NoReturn:
+    """Convert validation/security domain exceptions into HTTP error responses."""
     raise HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
+        status_code=status_code,
         detail=str(exc),
     ) from exc
+
+
+async def _run_temp_conversion(
+    upload: UploadFile,
+    *,
+    settings: Settings,
+    output_filename: str,
+    media_type: str,
+    download_suffix: str,
+    processor: Callable[[Path, Path], Path],
+) -> FileResponse:
+    """Save upload to a temp directory, execute FFmpeg conversion, and clean up after response."""
+    try:
+        temp_dir, input_path, safe_stem = await save_upload_to_temp_dir(
+            upload,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+        )
+    except DownloadServiceError as exc:
+        _raise_bad_request(exc, status_code=exc.status_code)
+
+    output_path = temp_dir / output_filename
+    try:
+        await run_in_threadpool(processor, input_path, output_path)
+    except MediaProcessingError as exc:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        _raise_bad_request(exc)
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+
+    return FileResponse(
+        path=output_path,
+        media_type=media_type,
+        filename=f"{safe_stem}{download_suffix}",
+        background=BackgroundTask(shutil.rmtree, temp_dir, True),
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/platforms")
@@ -145,4 +197,91 @@ def fetch_metadata_endpoint(
         authorized_only=True,
         supported_outputs=["video", "audio_mp3", "thumbnail"],
         note=meta.note,
+    )
+
+
+@router.post(
+    "/thumbnail-download",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def download_thumbnail_endpoint(
+    payload: MediaInspectRequest,
+    settings: Settings = Depends(get_settings),
+    resolver: Callable[..., list] = Depends(get_dns_resolver),
+    transport: httpx.BaseTransport | None = Depends(get_http_transport),
+) -> Response:
+    """Download a verified official oEmbed thumbnail safely as an image attachment."""
+    try:
+        image_bytes, media_type, filename = fetch_verified_thumbnail_bytes(
+            payload.url,
+            timeout_seconds=settings.REQUEST_TIMEOUT_SECONDS,
+            max_url_length=settings.MAX_URL_LENGTH,
+            resolver=resolver,
+            transport=transport,
+        )
+    except (URLSecurityError, InvalidMediaURLError) as exc:
+        _raise_bad_request(exc)
+    except DownloadServiceError as exc:
+        _raise_bad_request(exc, status_code=exc.status_code)
+
+    return Response(
+        content=image_bytes,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    "/convert/mp3",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+async def convert_to_mp3_endpoint(
+    file: UploadFile = File(...),
+    bitrate: Literal["128k", "192k", "256k", "320k"] = Form(default="192k"),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    """Extract an MP3 audio track from an authorized uploaded media file."""
+    return await _run_temp_conversion(
+        file,
+        settings=settings,
+        output_filename="output.mp3",
+        media_type="audio/mpeg",
+        download_suffix=".mp3",
+        processor=lambda src, dst: extract_audio_mp3(
+            src,
+            dst,
+            bitrate=bitrate,
+            timeout_seconds=settings.FFMPEG_TIMEOUT_SECONDS,
+            max_duration_seconds=settings.MAX_MEDIA_DURATION_SECONDS,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+        ),
+    )
+
+
+@router.post(
+    "/convert/thumbnail",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+async def convert_to_thumbnail_endpoint(
+    file: UploadFile = File(...),
+    timestamp_seconds: float = Form(default=1.0, ge=0.0, le=7200.0),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    """Extract a JPEG thumbnail frame from an authorized uploaded video file."""
+    return await _run_temp_conversion(
+        file,
+        settings=settings,
+        output_filename="thumbnail.jpg",
+        media_type="image/jpeg",
+        download_suffix="-thumbnail.jpg",
+        processor=lambda src, dst: extract_thumbnail(
+            src,
+            dst,
+            timestamp_seconds=timestamp_seconds,
+            timeout_seconds=settings.FFMPEG_TIMEOUT_SECONDS,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+        ),
     )
