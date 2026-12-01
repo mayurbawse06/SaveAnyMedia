@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SaveAnyMedia.com — One Link. Any Media.</title>
+  <meta
+    name="description"
+    content="Inspect supported public media links from YouTube, Instagram, Facebook, X, TikTok, and Pinterest safely with SaveAnyMedia.com."
+  />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://saveanymedia.com/" />
+  <meta property="og:title" content="SaveAnyMedia.com — One Link. Any Media." />
+  <meta
+    property="og:description"
+    content="Security-first media link inspection for authorized public content across 6 major platforms."
+  />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script src="./js/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./" class="brand" aria-label="SaveAnyMedia Home">
+        <span class="brand-mark">SAM</span>
+        <span class="brand-text">
+          <strong>SaveAnyMedia</strong><span class="brand-tld">.com</span>
+        </span>
+      </a>
+      <nav class="header-nav" aria-label="Primary navigation">
+        <a href="#platforms">Platforms</a>
+        <a href="#how-it-works">How It Works</a>
+        <span id="api-status" class="status-pill status-checking" aria-live="polite">
+          Checking API...
+        </span>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-inner">
+        <p class="eyebrow">One Link. Any Media.</p>
+        <h1>Inspect &amp; Prepare Authorized Media Safely</h1>
+        <p class="hero-subtitle">
+          Paste a public link from YouTube, Instagram, Facebook, X, TikTok, or Pinterest
+          to verify platform support, preview official metadata, and view output options.
+        </p>
+
+        <form id="inspect-form" class="inspect-form" novalidate>
+          <label for="media-url" class="sr-only">Paste media URL</label>
+          <div class="input-group">
+            <input
+              id="media-url"
+              name="url"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://www.youtube.com/watch?v=..."
+              required
+            />
+            <div class="input-actions">
+              <button type="button" id="paste-btn" class="btn btn-secondary">Paste</button>
+              <button type="button" id="clear-btn" class="btn btn-ghost">Clear</button>
+              <button type="submit" id="submit-btn" class="btn btn-primary">Inspect Link</button>
+            </div>
+          </div>
+          <p class="form-hint">
+            Only submit links you are authorized to access, respecting platform terms and copyright law.
+          </p>
+        </form>
+
+        <div class="platform-strip" aria-label="Supported platforms">
+          <span class="platform-chip" data-platform="youtube">YouTube</span>
+          <span class="platform-chip" data-platform="instagram">Instagram</span>
+          <span class="platform-chip" data-platform="facebook">Facebook</span>
+          <span class="platform-chip" data-platform="x">X (Twitter)</span>
+          <span class="platform-chip" data-platform="tiktok">TikTok</span>
+          <span class="platform-chip" data-platform="pinterest">Pinterest</span>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+        <section id="result-card" class="result-card hidden" aria-live="polite">
+          <div class="result-top">
+            <span id="result-platform" class="platform-badge"></span>
+            <span id="result-source" class="source-badge"></span>
+          </div>
+
+          <div class="result-body">
+            <div id="result-thumb-wrap" class="thumb-wrap hidden">
+              <img
+                id="result-thumb"
+                alt="Media thumbnail preview"
+                referrerpolicy="no-referrer"
+              />
+            </div>
+
+            <div class="result-details">
+              <h2 id="result-title" class="result-title"></h2>
+              <p id="result-author" class="result-author"></p>
+              <a
+                id="result-url"
+                class="result-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              ></a>
+
+              <div class="outputs-block">
+                <span class="outputs-label">Supported output targets:</span>
+                <div id="result-outputs" class="outputs-row"></div>
+              </div>
+
+              <p id="result-note" class="result-note hidden"></p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="platforms" class="section">
+      <div class="container">
+        <h2 class="section-title">Supported Platforms</h2>
+        <p class="section-subtitle">
+          Strict domain allowlisting prevents unauthorized redirects and keeps every request scoped to verified platforms.
+        </p>
+        <div class="grid-3">
+          <article class="card">
+            <h3>YouTube</h3>
+            <p>Supports <code>youtube.com/watch</code>, <code>youtu.be</code>, and Shorts links with official oEmbed metadata.</p>
+          </article>
+          <article class="card">
+            <h3>Instagram</h3>
+            <p>Validates public post and Reel URLs across <code>instagram.com</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Facebook</h3>
+            <p>Recognizes public video, Reel, and <code>fb.watch</code> links cleanly.</p>
+          </article>
+          <article class="card">
+            <h3>X (Twitter)</h3>
+            <p>Supports <code>x.com</code> and <code>twitter.com</code> status links with public oEmbed preview.</p>
+          </article>
+          <article class="card">
+            <h3>TikTok</h3>
+            <p>Detects <code>tiktok.com</code>, <code>vm.tiktok.com</code>, and <code>vt.tiktok.com</code> links with metadata preview.</p>
+          </article>
+          <article class="card">
+            <h3>Pinterest</h3>
+            <p>Handles <code>pinterest.com</code>, regional subdomains, and <code>pin.it</code> links.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section section-alt">
+      <div class="container">
+        <h2 class="section-title">How SaveAnyMedia Works</h2>
+        <div class="grid-3">
+          <article class="card">
+            <span class="step-num">01</span>
+            <h3>Security &amp; SSRF Validation</h3>
+            <p>Every link is checked for safe scheme, public DNS resolution, rate limits, and platform domain allowlisting.</p>
+          </article>
+          <article class="card">
+            <span class="step-num">02</span>
+            <h3>Official Metadata Preview</h3>
+            <p>When a platform exposes public oEmbed metadata, SaveAnyMedia retrieves sanitized title, creator, and thumbnail info.</p>
+          </article>
+          <article class="card">
+            <span class="step-num">03</span>
+            <h3>FFmpeg Media Engine</h3>
+            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP3 and thumbnail processing.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SaveAnyMedia.com</strong> — One Link. Any Media.</p>
+      <p class="footer-note">
+        Authorized access only. Always respect platform terms of service and copyright ownership.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
