@@ -29,9 +29,9 @@
         </span>
       </a>
       <nav class="header-nav" aria-label="Primary navigation">
+        <a href="#direct-url-section">Direct URL</a>
         <a href="#converter">Converter</a>
         <a href="#platforms">Platforms</a>
-        <a href="#how-it-works">How It Works</a>
         <span id="api-status" class="status-pill status-checking" aria-live="polite">
           Checking API...
         </span>
@@ -118,7 +118,8 @@
                 <button type="button" id="download-thumb-btn" class="btn btn-primary hidden">
                   Download Thumbnail
                 </button>
-                <a href="#converter" class="btn btn-secondary">Convert Own Media</a>
+                <a href="#direct-url-section" class="btn btn-secondary">Authorized Direct URL</a>
+                <a href="#converter" class="btn btn-secondary">Convert Local File</a>
               </div>
               <p id="download-status" class="download-status hidden" aria-live="polite"></p>
 
@@ -129,11 +130,92 @@
       </div>
     </section>
 
-    <section id="converter" class="section section-alt">
+    <section id="direct-url-section" class="section section-alt">
       <div class="container">
-        <h2 class="section-title">Authorized Media Converter (FFmpeg)</h2>
+        <h2 class="section-title">Authorized Direct Media URL</h2>
         <p class="section-subtitle">
-          Convert your own authorized video/audio file (max 100 MB) into MP3 audio, MP4 video (by quality), or a JPEG thumbnail. Temporary files are deleted automatically after download.
+          Have a direct public <code>.mp4</code>, <code>.webm</code>, or <code>.mp3</code> URL you own or have rights to (such as Creative Commons or self-hosted storage)? Probe available resolutions and download as MP4, MP3, or JPEG.
+        </p>
+
+        <form id="direct-form" class="converter-card" novalidate>
+          <div class="field-group">
+            <label for="direct-url">Direct Media URL</label>
+            <div class="direct-row">
+              <input
+                id="direct-url"
+                name="url"
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="https://example.com/your-authorized-video.mp4"
+                required
+              />
+              <button type="submit" id="direct-inspect-btn" class="btn btn-primary">
+                Inspect Media
+              </button>
+            </div>
+          </div>
+
+          <label class="checkbox-row" for="direct-auth">
+            <input id="direct-auth" type="checkbox" />
+            <span>I confirm I own or am legally authorized to access and process this media URL.</span>
+          </label>
+
+          <div id="direct-error" class="error-banner hidden" role="alert"></div>
+
+          <div id="direct-result" class="direct-result hidden" aria-live="polite">
+            <div class="direct-meta">
+              <h3 id="direct-filename" class="direct-filename"></h3>
+              <p id="direct-specs" class="direct-specs"></p>
+            </div>
+
+            <div class="converter-grid">
+              <div class="field-group">
+                <label for="direct-format">Download Format</label>
+                <select id="direct-format"></select>
+              </div>
+
+              <div id="direct-quality-group" class="field-group hidden">
+                <label for="direct-quality">MP4 Quality</label>
+                <select id="direct-quality"></select>
+              </div>
+
+              <div id="direct-bitrate-group" class="field-group hidden">
+                <label for="direct-bitrate">MP3 Quality</label>
+                <select id="direct-bitrate"></select>
+              </div>
+
+              <div id="direct-timestamp-group" class="field-group hidden">
+                <label for="direct-timestamp">Frame Timestamp (seconds)</label>
+                <input
+                  id="direct-timestamp"
+                  type="number"
+                  min="0"
+                  max="7200"
+                  step="0.5"
+                  value="1.0"
+                />
+              </div>
+            </div>
+
+            <div class="converter-footer">
+              <button type="button" id="direct-download-btn" class="btn btn-primary">
+                Process &amp; Download
+              </button>
+            </div>
+          </div>
+
+          <div id="direct-success" class="success-banner hidden" role="status"></div>
+        </form>
+      </div>
+    </section>
+
+    <section id="converter" class="section">
+      <div class="container">
+        <h2 class="section-title">Authorized Local Media Converter (FFmpeg)</h2>
+        <p class="section-subtitle">
+          Convert your own local video/audio file (max 100 MB) into MP3 audio, MP4 video (by quality), or a JPEG thumbnail. Temporary files are deleted automatically after download.
         </p>
 
         <form id="convert-form" class="converter-card" novalidate>
@@ -205,7 +287,7 @@
       </div>
     </section>
 
-    <section id="platforms" class="section">
+    <section id="platforms" class="section section-alt">
       <div class="container">
         <h2 class="section-title">Supported Platforms</h2>
         <p class="section-subtitle">
@@ -240,24 +322,24 @@
       </div>
     </section>
 
-    <section id="how-it-works" class="section section-alt">
+    <section id="how-it-works" class="section">
       <div class="container">
         <h2 class="section-title">How SaveAnyMedia Works</h2>
         <div class="grid-3">
           <article class="card">
             <span class="step-num">01</span>
             <h3>Security &amp; SSRF Validation</h3>
-            <p>Every link is checked for safe scheme, public DNS resolution, rate limits, and platform domain allowlisting.</p>
+            <p>Every link is checked for safe scheme, public DNS resolution, rate limits, and strict URL validation.</p>
           </article>
           <article class="card">
             <span class="step-num">02</span>
-            <h3>Official Metadata Preview</h3>
-            <p>When a platform exposes public oEmbed metadata, SaveAnyMedia retrieves sanitized title, creator, and thumbnail info.</p>
+            <h3>Official Metadata &amp; Direct Media</h3>
+            <p>Fetches sanitized official oEmbed previews or safely probes authorized direct media URLs before processing.</p>
           </article>
           <article class="card">
             <span class="step-num">03</span>
-            <h3>FFmpeg Media Engine</h3>
-            <p>Backed by FFmpeg 9.1 with strict file-size, duration, and timeout limits for safe MP4, MP3, and thumbnail downloads.</p>
+            <h3>FFmpeg &amp; Future Creator OAuth</h3>
+            <p>Powered by FFmpeg 9.1 with strict resource limits today, plus planned creator OAuth integrations.</p>
           </article>
         </div>
       </div>

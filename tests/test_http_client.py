@@ -1,9 +1,15 @@
+from pathlib import Path
 import socket
 
 import httpx
 import pytest
 
-from app.core.http_client import SafeHTTPClientError, safe_get_bytes, safe_get_json
+from app.core.http_client import (
+    SafeHTTPClientError,
+    safe_download_to_file,
+    safe_get_bytes,
+    safe_get_json,
+)
 
 
 def _public_resolver(host, port, type=0):
@@ -113,3 +119,91 @@ def test_safe_get_bytes_handles_http_errors_and_timeouts():
             resolver=_public_resolver,
             transport=httpx.MockTransport(timeout_handler),
         )
+
+
+def test_safe_download_to_file_saves_valid_media(tmp_path: Path):
+    dest = tmp_path / "video.mp4"
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=b"fake-mp4-data",
+            headers={"Content-Type": "video/mp4; charset=binary"},
+        )
+    )
+    result = safe_download_to_file(
+        "https://cdn.example.com/clip.mp4",
+        dest,
+        allowed_content_types=frozenset({"video/mp4"}),
+        resolver=_public_resolver,
+        transport=transport,
+    )
+    assert result.path == dest.resolve()
+    assert result.content_type == "video/mp4"
+    assert result.size_bytes == 13
+    assert dest.read_bytes() == b"fake-mp4-data"
+
+
+def test_safe_download_to_file_blocks_html_and_cleans_up(tmp_path: Path):
+    dest = tmp_path / "bad.mp4"
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=b"<html>not a video</html>",
+            headers={"Content-Type": "text/html"},
+        )
+    )
+    with pytest.raises(SafeHTTPClientError, match="Unsupported Content-Type"):
+        safe_download_to_file(
+            "https://cdn.example.com/bad.mp4",
+            dest,
+            allowed_content_types=frozenset({"video/mp4"}),
+            resolver=_public_resolver,
+            transport=transport,
+        )
+    assert not dest.exists()
+
+
+def test_safe_download_to_file_enforces_size_and_deletes_partial(tmp_path: Path):
+    dest = tmp_path / "huge.mp4"
+
+    def stream_chunks():
+        for _ in range(4):
+            yield b"a" * 300
+
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=stream_chunks(),
+            headers={"Content-Type": "video/mp4"},
+        )
+    )
+    with pytest.raises(SafeHTTPClientError, match="maximum allowed size"):
+        safe_download_to_file(
+            "https://cdn.example.com/huge.mp4",
+            dest,
+            max_bytes=512,
+            allowed_content_types=frozenset({"video/mp4"}),
+            resolver=_public_resolver,
+            transport=transport,
+        )
+    assert not dest.exists()
+
+
+def test_safe_download_to_file_rejects_empty_response(tmp_path: Path):
+    dest = tmp_path / "empty.mp4"
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=b"",
+            headers={"Content-Type": "video/mp4"},
+        )
+    )
+    with pytest.raises(SafeHTTPClientError, match="empty file"):
+        safe_download_to_file(
+            "https://cdn.example.com/empty.mp4",
+            dest,
+            allowed_content_types=frozenset({"video/mp4"}),
+            resolver=_public_resolver,
+            transport=transport,
+        )
+    assert not dest.exists()

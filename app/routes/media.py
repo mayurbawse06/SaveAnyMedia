@@ -13,6 +13,11 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import URLSecurityError
+from app.services.direct_media_service import (
+    DirectMediaError,
+    inspect_direct_media_url,
+    prepare_direct_media_download,
+)
 from app.services.download_service import (
     DownloadServiceError,
     fetch_verified_thumbnail_bytes,
@@ -77,6 +82,43 @@ class MediaMetadataResponse(BaseModel):
     authorized_only: bool = True
     supported_outputs: list[str]
     note: str | None = None
+
+
+class DirectMediaInspectRequest(BaseModel):
+    """Input payload for probing an authorized direct public media URL."""
+
+    url: str = Field(..., min_length=1, max_length=4096)
+    authorized: bool = False
+
+
+class DirectMediaDownloadRequest(BaseModel):
+    """Input payload for converting and downloading an authorized direct media URL."""
+
+    url: str = Field(..., min_length=1, max_length=4096)
+    authorized: bool = False
+    output_format: Literal["mp4", "mp3", "thumbnail"] = "mp4"
+    quality: Literal["original", "1080p", "720p", "480p", "360p"] = "720p"
+    bitrate: Literal["128k", "192k", "256k", "320k"] = "192k"
+    timestamp_seconds: float = Field(default=1.0, ge=0.0, le=7200.0)
+
+
+class DirectMediaInspectResponse(BaseModel):
+    """Probed media stream details and valid conversion/download options."""
+
+    normalized_url: str
+    filename_hint: str
+    format_name: str | None = None
+    duration_seconds: float | None = None
+    size_bytes: int
+    has_video: bool
+    has_audio: bool
+    width: int | None = None
+    height: int | None = None
+    quality_label: str | None = None
+    available_mp4_qualities: list[str]
+    available_mp3_bitrates: list[str]
+    thumbnail_supported: bool
+    authorized_only: bool = True
 
 
 def _raise_bad_request(exc: Exception, status_code: int = status.HTTP_400_BAD_REQUEST) -> NoReturn:
@@ -286,7 +328,8 @@ async def convert_to_thumbnail_endpoint(
             max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
         ),
     )
-    
+
+
 @router.post(
     "/convert/mp4",
     dependencies=[Depends(enforce_rate_limit)],
@@ -311,4 +354,94 @@ async def convert_to_mp4_endpoint(
             max_duration_seconds=settings.MAX_MEDIA_DURATION_SECONDS,
             max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
         ),
+    )
+
+
+@router.post(
+    "/direct/inspect",
+    response_model=DirectMediaInspectResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def inspect_direct_media_endpoint(
+    payload: DirectMediaInspectRequest,
+    settings: Settings = Depends(get_settings),
+    resolver: Callable[..., list] = Depends(get_dns_resolver),
+    transport: httpx.BaseTransport | None = Depends(get_http_transport),
+) -> DirectMediaInspectResponse:
+    """Inspect an authorized direct media URL and return supported download qualities."""
+    try:
+        result = inspect_direct_media_url(
+            payload.url,
+            authorized=payload.authorized,
+            timeout_seconds=max(float(settings.REQUEST_TIMEOUT_SECONDS), 30.0),
+            ffprobe_timeout_seconds=settings.FFPROBE_TIMEOUT_SECONDS,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+            max_duration_seconds=settings.MAX_MEDIA_DURATION_SECONDS,
+            max_url_length=settings.MAX_URL_LENGTH,
+            resolver=resolver,
+            transport=transport,
+        )
+    except URLSecurityError as exc:
+        _raise_bad_request(exc)
+    except DirectMediaError as exc:
+        _raise_bad_request(exc, status_code=exc.status_code)
+
+    meta = result.metadata
+    return DirectMediaInspectResponse(
+        normalized_url=result.normalized_url,
+        filename_hint=result.filename_hint,
+        format_name=meta.format_name,
+        duration_seconds=meta.duration_seconds,
+        size_bytes=meta.size_bytes,
+        has_video=meta.has_video,
+        has_audio=meta.has_audio,
+        width=meta.width,
+        height=meta.height,
+        quality_label=meta.quality_label,
+        available_mp4_qualities=list(result.available_mp4_qualities),
+        available_mp3_bitrates=list(result.available_mp3_bitrates),
+        thumbnail_supported=result.thumbnail_supported,
+        authorized_only=True,
+    )
+
+
+@router.post(
+    "/direct/download",
+    dependencies=[Depends(enforce_rate_limit)],
+)
+def download_direct_media_endpoint(
+    payload: DirectMediaDownloadRequest,
+    settings: Settings = Depends(get_settings),
+    resolver: Callable[..., list] = Depends(get_dns_resolver),
+    transport: httpx.BaseTransport | None = Depends(get_http_transport),
+) -> FileResponse:
+    """Fetch, process with FFmpeg, and stream an authorized direct media file download."""
+    try:
+        temp_dir, output_path, download_name, media_type = prepare_direct_media_download(
+            payload.url,
+            authorized=payload.authorized,
+            output_format=payload.output_format,
+            quality=payload.quality,
+            bitrate=payload.bitrate,
+            timestamp_seconds=payload.timestamp_seconds,
+            timeout_seconds=max(float(settings.REQUEST_TIMEOUT_SECONDS), 30.0),
+            ffmpeg_timeout_seconds=settings.FFMPEG_TIMEOUT_SECONDS,
+            ffprobe_timeout_seconds=settings.FFPROBE_TIMEOUT_SECONDS,
+            max_file_size_mb=settings.MAX_MEDIA_FILE_SIZE_MB,
+            max_duration_seconds=settings.MAX_MEDIA_DURATION_SECONDS,
+            max_url_length=settings.MAX_URL_LENGTH,
+            resolver=resolver,
+            transport=transport,
+        )
+    except URLSecurityError as exc:
+        _raise_bad_request(exc)
+    except DirectMediaError as exc:
+        _raise_bad_request(exc, status_code=exc.status_code)
+
+    return FileResponse(
+        path=output_path,
+        media_type=media_type,
+        filename=download_name,
+        background=BackgroundTask(shutil.rmtree, temp_dir, True),
+        headers={"X-Content-Type-Options": "nosniff"},
     )

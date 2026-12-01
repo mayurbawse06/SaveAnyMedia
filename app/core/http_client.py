@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 import json
+from pathlib import Path
 import socket
 from typing import Any, Callable
 from urllib.parse import urljoin
@@ -13,6 +15,15 @@ REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
 class SafeHTTPClientError(RuntimeError):
     """Raised when an SSRF-protected outbound HTTP request fails or violates limits."""
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    """Metadata for a file saved through the SSRF-safe HTTP client."""
+
+    path: Path
+    content_type: str
+    size_bytes: int
 
 
 def _validate_target(
@@ -40,18 +51,26 @@ def _parse_content_length(headers: httpx.Headers) -> int | None:
     return value if value >= 0 else None
 
 
-def safe_get_bytes(
+def _extract_content_type(headers: httpx.Headers) -> str:
+    """Normalize the MIME type from a Content-Type header."""
+    raw = headers.get("content-type", "")
+    return raw.split(";", 1)[0].strip().lower()
+
+
+def _fetch_validated_stream(
     url: str,
+    sink: Callable[[bytes], Any],
     *,
-    timeout_seconds: float = 10.0,
-    max_bytes: int = 512 * 1024,
-    max_redirects: int = 3,
-    max_url_length: int = 2048,
-    headers: dict[str, str] | None = None,
-    resolver: Callable[..., list] = socket.getaddrinfo,
-    transport: httpx.BaseTransport | None = None,
-) -> bytes:
-    """Fetch bytes from a public HTTP(S) URL with SSRF, redirect, timeout, and size guards."""
+    timeout_seconds: float,
+    max_bytes: int,
+    max_redirects: int,
+    max_url_length: int,
+    headers: dict[str, str] | None,
+    resolver: Callable[..., list],
+    transport: httpx.BaseTransport | None,
+    allowed_content_types: frozenset[str] | None = None,
+) -> tuple[str, int]:
+    """Stream an SSRF-checked HTTP(S) GET into sink(chunk) and return (content_type, total_bytes)."""
     try:
         current_url = _validate_target(
             url,
@@ -100,13 +119,18 @@ def safe_get_bytes(
                             f"Upstream server returned HTTP {response.status_code}."
                         )
 
+                    content_type = _extract_content_type(response.headers)
+                    if allowed_content_types is not None and content_type not in allowed_content_types:
+                        raise SafeHTTPClientError(
+                            f"Unsupported Content-Type '{content_type or 'unknown'}'."
+                        )
+
                     content_length = _parse_content_length(response.headers)
                     if content_length is not None and content_length > max_bytes:
                         raise SafeHTTPClientError(
                             f"Response exceeds maximum allowed size ({max_bytes} bytes)."
                         )
 
-                    chunks: list[bytes] = []
                     total_bytes = 0
                     for chunk in response.iter_bytes():
                         total_bytes += len(chunk)
@@ -114,9 +138,9 @@ def safe_get_bytes(
                             raise SafeHTTPClientError(
                                 f"Response exceeds maximum allowed size ({max_bytes} bytes)."
                             )
-                        chunks.append(chunk)
+                        sink(chunk)
 
-                    return b"".join(chunks)
+                    return content_type, total_bytes
 
             except httpx.TimeoutException as exc:
                 raise SafeHTTPClientError("Upstream request timed out.") from exc
@@ -124,6 +148,33 @@ def safe_get_bytes(
                 raise SafeHTTPClientError(f"HTTP request failed: {exc}") from exc
 
     raise SafeHTTPClientError(f"Exceeded maximum redirects ({max_redirects}).")
+
+
+def safe_get_bytes(
+    url: str,
+    *,
+    timeout_seconds: float = 10.0,
+    max_bytes: int = 512 * 1024,
+    max_redirects: int = 3,
+    max_url_length: int = 2048,
+    headers: dict[str, str] | None = None,
+    resolver: Callable[..., list] = socket.getaddrinfo,
+    transport: httpx.BaseTransport | None = None,
+) -> bytes:
+    """Fetch bytes from a public HTTP(S) URL with SSRF, redirect, timeout, and size guards."""
+    buffer = bytearray()
+    _fetch_validated_stream(
+        url,
+        buffer.extend,
+        timeout_seconds=timeout_seconds,
+        max_bytes=max_bytes,
+        max_redirects=max_redirects,
+        max_url_length=max_url_length,
+        headers=headers,
+        resolver=resolver,
+        transport=transport,
+    )
+    return bytes(buffer)
 
 
 def safe_get_json(
@@ -157,3 +208,48 @@ def safe_get_json(
         raise SafeHTTPClientError("Expected a JSON object from upstream.")
 
     return decoded
+
+
+def safe_download_to_file(
+    url: str,
+    dest_path: Path,
+    *,
+    timeout_seconds: float = 30.0,
+    max_bytes: int = 100 * 1024 * 1024,
+    max_redirects: int = 3,
+    max_url_length: int = 2048,
+    allowed_content_types: frozenset[str] | None = None,
+    headers: dict[str, str] | None = None,
+    resolver: Callable[..., list] = socket.getaddrinfo,
+    transport: httpx.BaseTransport | None = None,
+) -> DownloadResult:
+    """Stream a public URL directly to disk with SSRF, MIME, size, and cleanup guards."""
+    resolved_dest = Path(dest_path).resolve()
+    resolved_dest.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        with resolved_dest.open("wb") as out_file:
+            content_type, total_bytes = _fetch_validated_stream(
+                url,
+                out_file.write,
+                timeout_seconds=timeout_seconds,
+                max_bytes=max_bytes,
+                max_redirects=max_redirects,
+                max_url_length=max_url_length,
+                headers=headers,
+                resolver=resolver,
+                transport=transport,
+                allowed_content_types=allowed_content_types,
+            )
+
+        if total_bytes <= 0:
+            raise SafeHTTPClientError("Upstream server returned an empty file.")
+    except Exception:
+        resolved_dest.unlink(missing_ok=True)
+        raise
+
+    return DownloadResult(
+        path=resolved_dest,
+        content_type=content_type,
+        size_bytes=total_bytes,
+    )
