@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     RATE_LIMIT_REQUESTS: int = Field(default=30, ge=1)
     RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1)
     TRUST_PROXY_HEADERS: bool = False
+    
+    # Media processing & FFmpeg resource limits
+    MAX_MEDIA_FILE_SIZE_MB: int = Field(default=100, ge=1, le=2048)
+    MAX_MEDIA_DURATION_SECONDS: int = Field(default=1800, ge=10, le=7200)
+    FFMPEG_TIMEOUT_SECONDS: int = Field(default=60, ge=5, le=300)
+    FFPROBE_TIMEOUT_SECONDS: int = Field(default=15, ge=5, le=60)
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
