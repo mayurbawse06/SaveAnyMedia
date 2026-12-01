@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Project root: D:\SaveAnyMedia (3 levels up from app/core/config.py)
@@ -20,9 +21,14 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     ALLOWED_ORIGINS: str = "http://127.0.0.1:8000,http://localhost:8000"
 
-    # Security and request limits (used by validation and HTTP safety layers)
-    MAX_URL_LENGTH: int = 2048
-    REQUEST_TIMEOUT_SECONDS: int = 10
+    # Security and request limits
+    MAX_URL_LENGTH: int = Field(default=2048, ge=100, le=8192)
+    REQUEST_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=60)
+
+    # Rate limiting (sliding window per client IP)
+    RATE_LIMIT_REQUESTS: int = Field(default=30, ge=1)
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    TRUST_PROXY_HEADERS: bool = False
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
