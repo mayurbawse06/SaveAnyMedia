@@ -70,6 +70,45 @@ def test_list_supported_platforms(client: TestClient):
     ]
 
 
+def test_list_platform_capabilities(client: TestClient):
+    res = client.get("/api/v1/media/platforms/capabilities")
+
+    assert res.status_code == 200
+    body = res.json()
+
+    platforms = body["platforms"]
+    assert [platform["platform"] for platform in platforms] == [
+        "youtube",
+        "instagram",
+        "facebook",
+        "tiktok",
+        "x",
+        "pinterest",
+    ]
+
+    youtube = platforms[0]
+    assert youtube["display_name"] == "YouTube"
+    assert youtube["metadata_supported"] is True
+    assert youtube["authentication_required"] is False
+
+    assert any(
+        capability["media_type"] == "thumbnail"
+        and capability["access_level"] == "public"
+        and capability["available"] is True
+        for capability in youtube["capabilities"]
+    )
+
+    instagram = next(
+        platform for platform in platforms
+        if platform["platform"] == "instagram"
+    )
+    assert instagram["metadata_supported"] is False
+    assert all(
+        capability["available"] is False
+        for capability in instagram["capabilities"]
+    )
+
+
 def test_inspect_valid_youtube_url(client: TestClient):
     res = client.post(
         "/api/v1/media/inspect",

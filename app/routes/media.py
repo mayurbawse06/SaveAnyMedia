@@ -3,7 +3,7 @@ import shutil
 import socket
 from typing import Callable, Literal, NoReturn
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 import httpx
 from pydantic import BaseModel, Field
@@ -170,6 +170,38 @@ async def _run_temp_conversion(
 def list_supported_platforms() -> dict[str, list[str]]:
     """Return the list of supported public media platforms."""
     return {"platforms": [platform.value for platform in Platform]}
+
+
+@router.get("/platforms/capabilities")
+def list_platform_capabilities(request: Request) -> dict:
+    """Return registered platform metadata and permitted media capabilities."""
+    registry = request.app.state.platform_registry
+
+    platforms = []
+
+    for platform in registry.list_registered():
+        info = registry.get(platform).get_platform_info()
+
+        platforms.append(
+            {
+                "platform": info.platform.value,
+                "display_name": info.display_name,
+                "metadata_supported": info.metadata_supported,
+                "authentication_required": info.authentication_required,
+                "capabilities": [
+                    {
+                        "media_type": capability.media_type.value,
+                        "access_level": capability.access_level.value,
+                        "available": capability.available,
+                        "note": capability.note,
+                    }
+                    for capability in info.capabilities
+                ],
+                "note": info.note,
+            }
+        )
+
+    return {"platforms": platforms}
 
 
 @router.post(
