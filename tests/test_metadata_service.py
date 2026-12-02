@@ -1,4 +1,6 @@
+
 import socket
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
@@ -47,6 +49,79 @@ def test_fetch_youtube_oembed_metadata():
     assert result.thumbnail_url == "https://i.ytimg.com/vi/abc123/hqdefault.jpg"
     assert result.thumbnail_width == 480
     assert result.thumbnail_height == 360
+
+
+@pytest.mark.parametrize(
+    ("url", "platform", "expected_host", "expected_path", "expected_params"),
+    [
+        (
+            "https://www.youtube.com/watch?v=abc123",
+            Platform.YOUTUBE,
+            "www.youtube.com",
+            "/oembed",
+            {"format": ["json"]},
+        ),
+        (
+            "https://www.tiktok.com/@creator/video/123456",
+            Platform.TIKTOK,
+            "www.tiktok.com",
+            "/oembed",
+            {},
+        ),
+        (
+            "https://x.com/example/status/123456",
+            Platform.X,
+            "publish.twitter.com",
+            "/oembed",
+            {"omit_script": ["true"]},
+        ),
+        (
+            "https://www.pinterest.com/pin/123456789/",
+            Platform.PINTEREST,
+            "www.pinterest.com",
+            "/oembed.json",
+            {},
+        ),
+    ],
+)
+def test_oembed_endpoint_configuration(
+    url: str,
+    platform: Platform,
+    expected_host: str,
+    expected_path: str,
+    expected_params: dict[str, list[str]],
+):
+    captured_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_urls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={"title": "Test Preview"},
+        )
+
+    result = fetch_public_metadata(
+        url,
+        resolver=_public_resolver,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert len(captured_urls) == 1
+
+    parsed = urlparse(captured_urls[0])
+    query_params = parse_qs(parsed.query)
+
+    assert parsed.scheme == "https"
+    assert parsed.hostname == expected_host
+    assert parsed.path == expected_path
+    assert query_params["url"] == [result.normalized_url]
+
+    for key, expected_value in expected_params.items():
+        assert query_params[key] == expected_value
+
+    assert result.platform == platform
+    assert result.metadata_available is True
+    assert result.source == "oembed"
 
 
 def test_sanitizes_unsafe_thumbnail_and_author_urls():
