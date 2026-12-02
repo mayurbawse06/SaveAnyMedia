@@ -1,9 +1,11 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.routes.health import router as health_router
 from app.routes.media import router as media_router
+from app.services.platforms.registry import create_platform_registry
 
 settings = get_settings()
 
@@ -14,6 +16,8 @@ app = FastAPI(
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
 )
+
+app.state.platform_registry = create_platform_registry()
 
 app.add_middleware(
     CORSMiddleware,
