@@ -192,3 +192,16 @@ def test_metadata_blocks_ssrf_url(client: TestClient):
         json={"url": "http://127.0.0.1:8000/health"},
     )
     assert res.status_code == 400
+
+def test_metadata_enforces_rate_limit(client: TestClient):
+    strict_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
+    app.dependency_overrides[get_rate_limiter] = lambda: strict_limiter
+
+    payload = {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+
+    assert client.post("/api/v1/media/metadata", json=payload).status_code == 200
+    assert client.post("/api/v1/media/metadata", json=payload).status_code == 200
+
+    third = client.post("/api/v1/media/metadata", json=payload)
+    assert third.status_code == 429
+    assert "Retry-After" in third.headers
