@@ -1,3 +1,4 @@
+
 from pathlib import Path
 import shutil
 import socket
@@ -39,6 +40,14 @@ from app.services.url_service import (
 router = APIRouter(prefix="/media", tags=["Media"])
 
 
+OUTPUT_NAME_BY_MEDIA_TYPE = {
+    "video": "video",
+    "audio": "audio_mp3",
+    "image": "image",
+    "thumbnail": "thumbnail",
+}
+
+
 def get_dns_resolver() -> Callable[..., list]:
     """Return the DNS resolver used for SSRF checks (overridable in tests)."""
     return socket.getaddrinfo
@@ -47,6 +56,20 @@ def get_dns_resolver() -> Callable[..., list]:
 def get_http_transport() -> httpx.BaseTransport | None:
     """Return an optional HTTP transport override (used by tests to mock upstream APIs)."""
     return None
+
+
+def _get_available_outputs(request: Request, platform: Platform) -> list[str]:
+    """Return only media outputs currently marked available by the platform adapter."""
+    registry = request.app.state.platform_registry
+    adapter = registry.get(platform)
+    info = adapter.get_platform_info()
+
+    return [
+        OUTPUT_NAME_BY_MEDIA_TYPE[capability.media_type.value]
+        for capability in info.capabilities
+        if capability.available
+        and capability.media_type.value in OUTPUT_NAME_BY_MEDIA_TYPE
+    ]
 
 
 class MediaInspectRequest(BaseModel):
@@ -211,10 +234,11 @@ def list_platform_capabilities(request: Request) -> dict:
 )
 def inspect_url_endpoint(
     payload: MediaInspectRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     resolver: Callable[..., list] = Depends(get_dns_resolver),
 ) -> MediaInspectResponse:
-    """Validate URL security, allowlist platform, and return normalized target info."""
+    """Validate URL security and return platform-specific available outputs."""
     try:
         inspected = inspect_media_url(
             payload.url,
@@ -225,13 +249,15 @@ def inspect_url_endpoint(
     except (URLSecurityError, InvalidMediaURLError) as exc:
         _raise_bad_request(exc)
 
+    supported_outputs = _get_available_outputs(request, inspected.platform)
+
     return MediaInspectResponse(
         platform=inspected.platform,
         normalized_url=inspected.normalized_url,
         hostname=inspected.hostname,
         authorized_only=True,
-        supported_outputs=["video", "audio_mp3", "thumbnail"],
-        message="URL passed security and platform checks for authorized media processing.",
+        supported_outputs=supported_outputs,
+        message="URL passed security and platform checks. Only currently available platform outputs are listed.",
     )
 
 
@@ -242,6 +268,7 @@ def inspect_url_endpoint(
 )
 def fetch_metadata_endpoint(
     payload: MediaInspectRequest,
+    request: Request,
     settings: Settings = Depends(get_settings),
     resolver: Callable[..., list] = Depends(get_dns_resolver),
     transport: httpx.BaseTransport | None = Depends(get_http_transport),
@@ -258,6 +285,8 @@ def fetch_metadata_endpoint(
     except (URLSecurityError, InvalidMediaURLError) as exc:
         _raise_bad_request(exc)
 
+    supported_outputs = _get_available_outputs(request, meta.platform)
+
     return MediaMetadataResponse(
         platform=meta.platform,
         normalized_url=meta.normalized_url,
@@ -270,7 +299,7 @@ def fetch_metadata_endpoint(
         thumbnail_width=meta.thumbnail_width,
         thumbnail_height=meta.thumbnail_height,
         authorized_only=True,
-        supported_outputs=["video", "audio_mp3", "thumbnail"],
+        supported_outputs=supported_outputs,
         note=meta.note,
     )
 
@@ -336,10 +365,7 @@ async def convert_to_mp3_endpoint(
     )
 
 
-@router.post(
-    "/convert/thumbnail",
-    dependencies=[Depends(enforce_rate_limit)],
-)
+@router.post("/convert/thumbnail", dependencies=[Depends(enforce_rate_limit)])
 async def convert_to_thumbnail_endpoint(
     file: UploadFile = File(...),
     timestamp_seconds: float = Form(default=1.0, ge=0.0, le=7200.0),

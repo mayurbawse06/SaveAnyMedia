@@ -1,3 +1,4 @@
+
 import socket
 
 from fastapi.testclient import TestClient
@@ -120,6 +121,16 @@ def test_inspect_valid_youtube_url(client: TestClient):
     assert body["normalized_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     assert body["hostname"] == "www.youtube.com"
     assert body["authorized_only"] is True
+    assert body["supported_outputs"] == ["thumbnail"]
+
+
+def test_inspect_reports_no_available_outputs_for_instagram(client: TestClient):
+    res = client.post(
+        "/api/v1/media/inspect",
+        json={"url": "https://www.instagram.com/reel/C12345/"},
+    )
+    assert res.status_code == 200
+    assert res.json()["supported_outputs"] == []
 
 
 @pytest.mark.parametrize(
@@ -172,6 +183,7 @@ def test_metadata_returns_youtube_oembed_preview(client: TestClient):
     assert body["title"] == "Public Test Video"
     assert body["author_name"] == "Test Channel"
     assert body["thumbnail_url"] == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+    assert body["supported_outputs"] == ["thumbnail"]
 
 
 def test_metadata_returns_graceful_fallback_for_instagram(client: TestClient):
@@ -184,6 +196,7 @@ def test_metadata_returns_graceful_fallback_for_instagram(client: TestClient):
     assert body["platform"] == "instagram"
     assert body["metadata_available"] is False
     assert body["source"] == "none"
+    assert body["supported_outputs"] == []
 
 
 def test_metadata_blocks_ssrf_url(client: TestClient):
@@ -192,6 +205,7 @@ def test_metadata_blocks_ssrf_url(client: TestClient):
         json={"url": "http://127.0.0.1:8000/health"},
     )
     assert res.status_code == 400
+
 
 def test_metadata_enforces_rate_limit(client: TestClient):
     strict_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
