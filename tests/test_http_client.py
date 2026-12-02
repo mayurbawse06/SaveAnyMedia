@@ -1,3 +1,4 @@
+
 from pathlib import Path
 import socket
 
@@ -119,6 +120,81 @@ def test_safe_get_bytes_handles_http_errors_and_timeouts():
             resolver=_public_resolver,
             transport=httpx.MockTransport(timeout_handler),
         )
+
+
+@pytest.mark.parametrize("status_code", [403, 429, 500])
+def test_safe_get_bytes_handles_upstream_error_statuses(status_code: int):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(status_code)
+    )
+
+    with pytest.raises(
+        SafeHTTPClientError,
+        match=f"HTTP {status_code}",
+    ):
+        safe_get_bytes(
+            "https://www.youtube.com/upstream-error",
+            resolver=_public_resolver,
+            transport=transport,
+        )
+
+
+def test_safe_get_json_rejects_invalid_json():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=b"{invalid-json")
+    )
+
+    with pytest.raises(SafeHTTPClientError, match="not valid UTF-8 JSON"):
+        safe_get_json(
+            "https://www.youtube.com/oembed",
+            resolver=_public_resolver,
+            transport=transport,
+        )
+
+
+@pytest.mark.parametrize("payload", [b"[]", b"null", b'"text"', b"123"])
+def test_safe_get_json_rejects_non_object_json(payload: bytes):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=payload)
+    )
+
+    with pytest.raises(SafeHTTPClientError, match="Expected a JSON object"):
+        safe_get_json(
+            "https://www.youtube.com/oembed",
+            resolver=_public_resolver,
+            transport=transport,
+        )
+
+
+def test_safe_get_bytes_handles_connection_errors():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection failed", request=request)
+
+    with pytest.raises(SafeHTTPClientError, match="HTTP request failed"):
+        safe_get_bytes(
+            "https://www.youtube.com/unreachable",
+            resolver=_public_resolver,
+            transport=httpx.MockTransport(handler),
+        )
+
+
+@pytest.mark.parametrize("content_length", ["invalid", "-1"])
+def test_safe_get_bytes_handles_invalid_content_length(content_length: str):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=b"valid-data",
+            headers={"Content-Length": content_length},
+        )
+    )
+
+    result = safe_get_bytes(
+        "https://www.youtube.com/content",
+        resolver=_public_resolver,
+        transport=transport,
+    )
+
+    assert result == b"valid-data"
 
 
 def test_safe_download_to_file_saves_valid_media(tmp_path: Path):
