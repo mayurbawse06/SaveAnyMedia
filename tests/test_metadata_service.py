@@ -61,11 +61,13 @@ def test_sanitizes_unsafe_thumbnail_and_author_urls():
             },
         )
     )
+
     result = fetch_public_metadata(
         "https://www.tiktok.com/@creator/video/123456",
         resolver=_public_resolver,
         transport=transport,
     )
+
     assert result.metadata_available is True
     assert result.author_url is None
     assert result.thumbnail_url is None
@@ -84,6 +86,7 @@ def test_platforms_without_public_oembed_return_graceful_fallback(
     expected_platform: Platform,
 ):
     result = fetch_public_metadata(url, resolver=_public_resolver)
+
     assert result.platform == expected_platform
     assert result.metadata_available is False
     assert result.source == "none"
@@ -92,11 +95,13 @@ def test_platforms_without_public_oembed_return_graceful_fallback(
 
 def test_upstream_http_failure_returns_graceful_unavailable_result():
     transport = httpx.MockTransport(lambda request: httpx.Response(404))
+
     result = fetch_public_metadata(
         "https://www.youtube.com/watch?v=missing",
         resolver=_public_resolver,
         transport=transport,
     )
+
     assert result.platform == Platform.YOUTUBE
     assert result.metadata_available is False
     assert result.source == "oembed"
@@ -105,7 +110,55 @@ def test_upstream_http_failure_returns_graceful_unavailable_result():
 
 def test_rejects_ssrf_and_unsupported_domains_before_oembed_call():
     with pytest.raises(URLSecurityError):
-        fetch_public_metadata("http://127.0.0.1/watch?v=1", resolver=_public_resolver)
+        fetch_public_metadata(
+            "http://127.0.0.1/watch?v=1",
+            resolver=_public_resolver,
+        )
 
     with pytest.raises(UnsupportedPlatformError):
-        fetch_public_metadata("https://vimeo.com/12345", resolver=_public_resolver)
+        fetch_public_metadata(
+            "https://vimeo.com/12345",
+            resolver=_public_resolver,
+        )
+
+
+def test_empty_oembed_response_returns_unavailable_metadata():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={})
+    )
+
+    result = fetch_public_metadata(
+        "https://www.youtube.com/watch?v=abc123",
+        resolver=_public_resolver,
+        transport=transport,
+    )
+
+    assert result.metadata_available is False
+    assert result.source == "oembed"
+    assert result.title is None
+    assert result.note is not None
+
+
+def test_oembed_response_without_usable_fields_returns_unavailable_metadata():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            json={
+                "title": 123,
+                "author_name": None,
+                "author_url": "javascript:alert(1)",
+                "thumbnail_url": "http://127.0.0.1/private.jpg",
+            },
+        )
+    )
+
+    result = fetch_public_metadata(
+        "https://www.youtube.com/watch?v=abc123",
+        resolver=_public_resolver,
+        transport=transport,
+    )
+
+    assert result.metadata_available is False
+    assert result.title is None
+    assert result.author_name is None
+    assert result.thumbnail_url is None

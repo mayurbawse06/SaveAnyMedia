@@ -116,16 +116,30 @@ def fetch_public_metadata(
             note="Preview metadata could not be retrieved (the media may be private, unavailable, or rate-limited).",
         )
 
-    # Deliberately ignore oEmbed's raw 'html' field to avoid untrusted iframe/XSS markup.
+    # Ignore raw oEmbed HTML to avoid exposing untrusted iframe markup.
+    title = _clean_text(data.get("title"), max_length=300)
+    author_name = _clean_text(data.get("author_name"), max_length=150)
+    author_url = _sanitize_external_url(data.get("author_url"))
+    thumbnail_url = _sanitize_external_url(data.get("thumbnail_url"))
+    thumbnail_width = _parse_positive_int(data.get("thumbnail_width"))
+    thumbnail_height = _parse_positive_int(data.get("thumbnail_height"))
+
+    metadata_available = any((title, author_name, thumbnail_url))
+
     return PublicMediaMetadata(
         platform=inspected.platform,
         normalized_url=inspected.normalized_url,
-        metadata_available=True,
+        metadata_available=metadata_available,
         source="oembed",
-        title=_clean_text(data.get("title"), max_length=300),
-        author_name=_clean_text(data.get("author_name"), max_length=150),
-        author_url=_sanitize_external_url(data.get("author_url")),
-        thumbnail_url=_sanitize_external_url(data.get("thumbnail_url")),
-        thumbnail_width=_parse_positive_int(data.get("thumbnail_width")),
-        thumbnail_height=_parse_positive_int(data.get("thumbnail_height")),
+        title=title,
+        author_name=author_name,
+        author_url=author_url,
+        thumbnail_url=thumbnail_url,
+        thumbnail_width=thumbnail_width,
+        thumbnail_height=thumbnail_height,
+        note=(
+            None
+            if metadata_available
+            else "The platform returned no usable public preview metadata."
+        ),
     )
